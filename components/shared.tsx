@@ -3,16 +3,16 @@ import { Fragment, type ReactNode } from 'react';
 import type { Analysis, ModuleKind } from '@/lib/types';
 
 export const KIND_COLORS: Record<ModuleKind, string> = {
-  entry: '#f5b041',
-  core: '#2fd3e8',
-  api: '#a78bfa',
-  ui: '#f472b6',
-  data: '#34d399',
-  cli: '#fb923c',
-  util: '#94a3b8',
-  config: '#64748b',
-  infra: '#60a5fa',
-  other: '#6b7280',
+  entry: 'var(--signal)',
+  core: 'var(--ink)',
+  api: '#3d5afe',
+  ui: '#b5476b',
+  data: '#2e7d5b',
+  cli: '#b8860b',
+  util: '#8a857a',
+  config: '#8a857a',
+  infra: '#5b7a99',
+  other: '#a8a396',
 };
 
 export const blobUrl = (a: Analysis, path: string, line?: number, end?: number) =>
@@ -95,6 +95,8 @@ function citeLinks(text: string, a: Analysis, keyBase: string): ReactNode[] {
 
 function inline(s: string, a: Analysis): ReactNode[] {
   const out: ReactNode[] = [];
+  // "`path` (lines 3-9)" / "`path`:12" → keep the path and its line reference together.
+  s = s.replace(/`([^`\s]+\.[a-zA-Z]{1,5})`(:\d+(?:-\d+)?|,? (?:at |on )?lines? \d+(?:\s*[-–]\s*\d+)?| \(lines? \d+(?:\s*[-–]\s*\d+)?\))/g, '$1$2');
   s.split(/(`[^`]+`|\*\*[^*]+\*\*)/g).forEach((part, i) => {
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
       const inner = part.slice(1, -1);

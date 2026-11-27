@@ -2,6 +2,7 @@
 import dagre from '@dagrejs/dagre';
 import {
   Background,
+  BackgroundVariant,
   Controls,
   Handle,
   MarkerType,
@@ -104,10 +105,10 @@ function MapInner({ a, focus, onFocus }: { a: Analysis; focus: string | null; on
       label: on ? String(e.weight) : undefined,
       style: {
         strokeWidth: 1 + (e.weight / maxW) * 3,
-        stroke: on ? 'var(--accent)' : 'var(--edge)',
+        stroke: on ? 'var(--signal)' : 'var(--edge)',
         opacity: active && !on ? 0.15 : 0.9,
       },
-      markerEnd: { type: MarkerType.ArrowClosed, color: on ? 'var(--accent)' : 'var(--edge)', width: 14, height: 14 },
+      markerEnd: { type: MarkerType.ArrowClosed, color: on ? 'var(--signal)' : 'var(--edge)', width: 14, height: 14 },
     };
   });
 
@@ -137,8 +138,8 @@ function MapInner({ a, focus, onFocus }: { a: Analysis; focus: string | null; on
         <div className="map-tools">
           <span className="muted small">Arrows point from a module to what it imports · hover to trace · click for details</span>
           <div className="row gap">
-            <button className="btn ghost sm" onClick={() => setDir(dir === 'LR' ? 'TB' : 'LR')}>{dir === 'LR' ? 'Vertical' : 'Horizontal'}</button>
-            <button className="btn ghost sm" onClick={copyMermaid}>{copied ? 'Copied ✓' : 'Copy as Mermaid'}</button>
+            <button className="btn sm" onClick={() => setDir(dir === 'LR' ? 'TB' : 'LR')}>{dir === 'LR' ? 'Vertical' : 'Horizontal'}</button>
+            <button className="btn sm" onClick={copyMermaid}>{copied ? 'Copied ✓' : 'Copy as Mermaid'}</button>
           </div>
         </div>
         <ReactFlow
@@ -155,7 +156,7 @@ function MapInner({ a, focus, onFocus }: { a: Analysis; focus: string | null; on
           nodesConnectable={false}
           nodesDraggable
         >
-          <Background gap={24} size={1} color="var(--grid)" />
+          <Background variant={BackgroundVariant.Lines} gap={24} lineWidth={1} color="var(--grid)" />
           <Controls showInteractive={false} />
         </ReactFlow>
         <div className="legend-row">
@@ -165,7 +166,7 @@ function MapInner({ a, focus, onFocus }: { a: Analysis; focus: string | null; on
         </div>
       </div>
 
-      <aside className="card side-panel">
+      <aside className="sheet side-panel">
         {selected ? (
           <ModulePanel a={a} m={selected} onFocus={onFocus} />
         ) : (

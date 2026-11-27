@@ -38,12 +38,12 @@ export function Tour({ a }: { a: Analysis }) {
     return () => removeEventListener('keydown', k);
   }, [a.tour.length]);
 
-  if (!step) return <div className="card muted">No tour was generated for this repo.</div>;
+  if (!step) return <div className="sheet muted">No tour was generated for this repo.</div>;
   const lines = (src ?? '').split('\n');
 
   return (
     <div className="tour">
-      <ol className="card tour-list">
+      <ol className="sheet tour-list">
         {a.tour.map((t, j) => (
           <li key={t.path} className={j === i ? 'on' : j < i ? 'seen' : ''}>
             <button onClick={() => setI(j)}>
@@ -56,12 +56,12 @@ export function Tour({ a }: { a: Analysis }) {
           </li>
         ))}
       </ol>
-      <section className="card tour-step">
+      <section className="sheet tour-step">
         <div className="row between">
           <span className="muted small">Step {i + 1} of {a.tour.length}</span>
           <div className="row gap">
-            <button className="btn ghost sm" disabled={i === 0} onClick={() => setI(i - 1)}>← Prev</button>
-            <button className="btn primary sm" disabled={i === a.tour.length - 1} onClick={() => setI(i + 1)}>Next →</button>
+            <button className="btn sm" disabled={i === 0} onClick={() => setI(i - 1)}>← Prev</button>
+            <button className="btn ink sm" disabled={i === a.tour.length - 1} onClick={() => setI(i + 1)}>Next →</button>
           </div>
         </div>
         <h2>{step.title}</h2>

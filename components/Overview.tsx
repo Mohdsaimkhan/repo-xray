@@ -8,7 +8,7 @@ export function Overview({ a, onModule, onTour }: { a: Analysis; onModule: (id: 
   return (
     <div className="overview">
       <div className="ov-main">
-        <section className="card">
+        <section className="sheet">
           <h3>What this is</h3>
           <Markdown text={a.summary || '_No summary._'} a={a} />
           {a.stack.length > 0 && (
@@ -18,13 +18,13 @@ export function Overview({ a, onModule, onTour }: { a: Analysis; onModule: (id: 
           )}
         </section>
         {a.dataFlow && (
-          <section className="card">
+          <section className="sheet">
             <h3>How it runs</h3>
             <Markdown text={a.dataFlow} a={a} />
             <button className="btn sm" onClick={onTour}>Follow the guided tour →</button>
           </section>
         )}
-        <section className="card">
+        <section className="sheet">
           <h3>Modules</h3>
           <ul className="mod-list">
             {modules.map((m) => (
@@ -43,7 +43,7 @@ export function Overview({ a, onModule, onTour }: { a: Analysis; onModule: (id: 
       </div>
 
       <aside className="ov-side">
-        <section className="card">
+        <section className="sheet">
           <h3>Languages</h3>
           <div className="langbar big">
             {a.stats.languages.map((l) => <span key={l.name} style={{ flex: l.loc, background: l.color }} />)}
@@ -57,7 +57,7 @@ export function Overview({ a, onModule, onTour }: { a: Analysis; onModule: (id: 
           </ul>
         </section>
         {a.entrypoints.length > 0 && (
-          <section className="card">
+          <section className="sheet">
             <h3>Entry points</h3>
             <ul className="plain">
               {a.entrypoints.map((p) => <li key={p}><FileLink a={a} path={p} /></li>)}
@@ -65,7 +65,7 @@ export function Overview({ a, onModule, onTour }: { a: Analysis; onModule: (id: 
           </section>
         )}
         {a.hotspots.length > 0 && (
-          <section className="card">
+          <section className="sheet">
             <h3>Most depended-on files</h3>
             <ul className="plain hot">
               {a.hotspots.map((h) => (

@@ -71,30 +71,40 @@ export function Ask({ a }: { a: Analysis }) {
   };
 
   return (
-    <div className="card ask">
+    <div className="sheet ask">
       <div className="chat">
         {msgs.length === 0 && (
           <div className="ask-empty">
-            <h3>Ask anything about {a.repo.name}</h3>
-            <p className="muted small">Answers are grounded in retrieved source excerpts and cite file:line.</p>
-            <div className="suggest">
-              {suggestions.map((s) => <button key={s} className="chip btnish" onClick={() => ask(s)}>{s}</button>)}
-            </div>
+            <p className="label">Examination of {a.repo.name}</p>
+            <h2 className="title-sm">Ask about the code. Every answer cites its source.</h2>
+            <ol className="suggest">
+              {suggestions.map((s, i) => (
+                <li key={s}>
+                  <button onClick={() => ask(s)}>
+                    <span className="mono muted">Q{i + 1}</span> {s}
+                  </button>
+                </li>
+              ))}
+            </ol>
           </div>
         )}
         {msgs.map((m, i) => (
-          <div key={i} className={`msg ${m.role}`}>
-            {m.role === 'assistant' ? (m.content ? <Markdown text={m.content} a={a} /> : <span className="typing"><i /><i /><i /></span>) : m.content}
+          <div key={i} className={`qa ${m.role}`}>
+            <span className="qa-mark">{m.role === 'user' ? `Q${Math.floor(i / 2) + 1}` : `A${Math.floor(i / 2) + 1}`}</span>
+            <div className="qa-body">
+              {m.role === 'assistant' ? (m.content ? <Markdown text={m.content} a={a} /> : <span className="blink">▍</span>) : m.content}
+            </div>
           </div>
         ))}
         <div ref={end} />
       </div>
       <form className="composer" onSubmit={(e) => (e.preventDefault(), void ask(input))}>
-        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={`e.g. How does ${a.repo.name} handle configuration?`} />
+        <span className="mono prompt">Q{Math.floor(msgs.length / 2) + 1}</span>
+        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={`How does ${a.repo.name} handle configuration?`} />
         {busy ? (
           <button type="button" className="btn" onClick={() => abort.current?.abort()}>Stop</button>
         ) : (
-          <button className="btn primary" disabled={!input.trim()}>Ask</button>
+          <button className="btn ink" disabled={!input.trim()}>Ask ↵</button>
         )}
       </form>
     </div>

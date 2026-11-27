@@ -15,7 +15,7 @@ const STEPS: { key: Progress['step']; label: string }[] = [
 
 export function RepoView({ owner, repo }: { owner: string; repo: string }) {
   const [data, setData] = useState<Analysis | null>(null);
-  const [progress, setProgress] = useState<Progress[]>([]);
+  const [progress, setProgress] = useState<(Progress & { t: number })[]>([]);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<Tab>('overview');
   const [focus, setFocus] = useState<string | null>(null);
@@ -45,7 +45,7 @@ export function RepoView({ owner, repo }: { owner: string; repo: string }) {
           for (const l of lines) {
             if (!l.trim()) continue;
             const ev = JSON.parse(l) as StreamEvent;
-            if (ev.type === 'progress') setProgress((p) => [...p, ev]);
+            if (ev.type === 'progress') setProgress((p) => [...p, { ...ev, t: Date.now() - started.current }]);
             else if (ev.type === 'result') setData(ev.data);
             else setError(ev.message);
           }
@@ -72,84 +72,105 @@ export function RepoView({ owner, repo }: { owner: string; repo: string }) {
     setTab('map');
   };
 
+  const stamp = (ms: number) => {
+    const sec = Math.floor(ms / 1000);
+    return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+  };
+
   if (error) {
     return (
       <main className="page">
-        <div className="card error-card">
-          <h2>Couldn&apos;t X-ray {owner}/{repo}</h2>
+        <div className="sheet error-sheet">
+          <p className="label signal">Exposure failed</p>
+          <h1 className="title">
+            {owner}/{repo}
+          </h1>
           <p>{error}</p>
-          <button className="btn" onClick={() => void run()}>Try again</button>
+          <button className="btn" onClick={() => void run()}>Retry</button>
         </div>
       </main>
     );
   }
 
   if (!data) {
-    const current = progress.at(-1)?.step;
-    const idx = STEPS.findIndex((s) => s.key === current);
+    const elapsed = Date.now() - started.current;
     return (
       <main className="page">
-        <div className="card scanning">
-          <div className="scanner" aria-hidden />
-          <h2>
-            X-raying <span className="mono">{owner}/{repo}</span>
-          </h2>
-          <ol className="steps">
-            {STEPS.map((s, i) => (
-              <li key={s.key} className={i < idx ? 'done' : i === idx ? 'active' : ''}>
-                <span className="dot" />
-                <div>
-                  <b>{s.label}</b>
-                  {i === idx && <div className="muted small">{progress.at(-1)?.detail}</div>}
-                </div>
+        <div className="sheet scan">
+          <p className="label">Exposing · {STEPS.find((s) => s.key === progress.at(-1)?.step)?.label ?? 'Connecting'}</p>
+          <h1 className="title">
+            {owner}/<b>{repo}</b>
+          </h1>
+          <div className="plate" aria-hidden>
+            <div className="beam" />
+          </div>
+          <ol className="log">
+            {progress.map((p, i) => (
+              <li key={i} className={i === progress.length - 1 ? 'now' : ''}>
+                <span className="ts">{stamp(p.t)}</span>
+                {p.detail}
               </li>
             ))}
+            <li className="cursor">
+              <span className="ts">{stamp(elapsed)}</span>
+              <span className="blink">▍</span>
+            </li>
           </ol>
-          <p className="muted small">{((Date.now() - started.current) / 1000).toFixed(0)}s · large repos take up to a minute</p>
+          <p className="label muted">Large repositories take up to a minute</p>
         </div>
       </main>
     );
   }
 
   const r = data.repo;
+  const facts: [string, React.ReactNode][] = [
+    ['Commit', <span key="c" className="mono">{r.sha ? r.sha.slice(0, 7) : r.branch}</span>],
+    ['Stars', r.stars != null ? r.stars.toLocaleString() : '—'],
+    ['Source files', data.stats.sourceFiles.toLocaleString()],
+    ['Lines', data.stats.loc.toLocaleString()],
+    ['Modules', data.modules.length],
+    ['Imports mapped', data.edges.reduce((s, e) => s + e.weight, 0).toLocaleString()],
+    ['Annotated by', data.model],
+    ['Exposure', data.ms ? `${(data.ms / 1000).toFixed(0)} s` : '—'],
+  ];
   return (
     <main className="page wide">
       <header className="repo-head">
-        <div>
-          <h1>
+        <div className="rh-main">
+          <p className="label">Specimen</p>
+          <h1 className="title">
             <a href={r.url} target="_blank" rel="noreferrer">
               <span className="muted">{r.owner}/</span>
               {r.name}
             </a>
           </h1>
-          {r.description && <p className="muted">{r.description}</p>}
-          <div className="meta">
-            {r.stars != null && <span>★ {r.stars.toLocaleString()}</span>}
-            <span>{data.stats.sourceFiles.toLocaleString()} source files</span>
-            <span>{data.stats.loc.toLocaleString()} lines</span>
-            <span>{data.modules.length} modules</span>
-            <span title={new Date(data.generatedAt).toLocaleString()}>
-              analyzed by {data.model}
-              {data.ms ? ` in ${(data.ms / 1000).toFixed(0)}s` : ''}
-            </span>
+          {r.description && <p className="desc">{r.description}</p>}
+          <div className="head-actions">
+            <button className="btn" onClick={() => navigator.clipboard.writeText(location.href)}>Copy link</button>
+            <button className="btn" onClick={() => void run(true)} title="Re-run the analysis on the latest commit">Re-expose</button>
           </div>
         </div>
-        <div className="head-actions">
-          <button className="btn ghost sm" onClick={() => navigator.clipboard.writeText(location.href)}>Copy link</button>
-          <button className="btn ghost sm" onClick={() => void run(true)} title="Re-run the analysis on the latest commit">Re-analyze</button>
-        </div>
+        <dl className="facts">
+          {facts.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
       </header>
 
       <nav className="tabs">
         {(
           [
-            ['overview', 'Overview'],
-            ['map', 'Architecture map'],
-            ['tour', `Guided tour · ${data.tour.length}`],
-            ['ask', 'Ask the code'],
-          ] as [Tab, string][]
-        ).map(([k, l]) => (
+            ['overview', 'A', 'Findings'],
+            ['map', 'B', 'Architecture'],
+            ['tour', 'C', `Reading order (${data.tour.length})`],
+            ['ask', 'D', 'Questions'],
+          ] as [Tab, string, string][]
+        ).map(([k, n, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+            <span className="tab-n">{n}</span>
             {l}
           </button>
         ))}
