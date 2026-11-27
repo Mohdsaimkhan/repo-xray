@@ -13,28 +13,38 @@ interface Provider {
   name: string;
   baseUrl: string;
   apiKey?: string;
-  model: string;
+  /** Tried in order; on overload/rate-limit/timeout we fall through to the next. LLM_MODEL may be a comma list. */
+  models: string[];
   /** Rough prompt budget in characters (≈ 4 chars/token). */
   budget: number;
 }
 
+const list = (v: string | undefined, dflt: string) => (v ?? dflt).split(',').map((m) => m.trim()).filter(Boolean);
+
+// "-latest" aliases track Google's current Flash models, so the app keeps working as versions are retired.
+const GEMINI_CHAIN = 'gemini-flash-lite-latest,gemini-flash-latest,gemini-3.5-flash';
+
 export function provider(): Provider {
   const env = process.env;
   if (env.LLM_BASE_URL) {
-    return { kind: 'openai', name: 'custom', baseUrl: env.LLM_BASE_URL, apiKey: env.LLM_API_KEY, model: env.LLM_MODEL ?? 'gpt-4o-mini', budget: Number(env.LLM_BUDGET ?? 60000) };
+    return { kind: 'openai', name: 'custom', baseUrl: env.LLM_BASE_URL, apiKey: env.LLM_API_KEY, models: list(env.LLM_MODEL, 'gpt-4o-mini'), budget: Number(env.LLM_BUDGET ?? 60000) };
   }
   if (env.GEMINI_API_KEY) {
-    return { kind: 'openai', name: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', apiKey: env.GEMINI_API_KEY, model: env.LLM_MODEL ?? 'gemini-2.5-flash', budget: Number(env.LLM_BUDGET ?? 120000) };
+    return { kind: 'openai', name: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', apiKey: env.GEMINI_API_KEY, models: list(env.LLM_MODEL, GEMINI_CHAIN), budget: Number(env.LLM_BUDGET ?? 120000) };
   }
   if (env.GROQ_API_KEY) {
-    return { kind: 'openai', name: 'groq', baseUrl: 'https://api.groq.com/openai/v1', apiKey: env.GROQ_API_KEY, model: env.LLM_MODEL ?? 'llama-3.3-70b-versatile', budget: Number(env.LLM_BUDGET ?? 24000) };
+    return { kind: 'openai', name: 'groq', baseUrl: 'https://api.groq.com/openai/v1', apiKey: env.GROQ_API_KEY, models: list(env.LLM_MODEL, 'llama-3.3-70b-versatile'), budget: Number(env.LLM_BUDGET ?? 24000) };
   }
-  return { kind: 'ollama', name: 'ollama', baseUrl: env.OLLAMA_URL ?? 'http://localhost:11434', model: env.LLM_MODEL ?? 'qwen2.5-coder:7b', budget: Number(env.LLM_BUDGET ?? 36000) };
+  return { kind: 'ollama', name: 'ollama', baseUrl: env.OLLAMA_URL ?? 'http://localhost:11434', models: list(env.LLM_MODEL, 'qwen2.5-coder:7b'), budget: Number(env.LLM_BUDGET ?? 36000) };
 }
 
+let lastModel: string | undefined;
+
+/** The model that actually answered most recently (falls back to the first in the chain). */
 export const modelLabel = () => {
   const p = provider();
-  return p.name === 'ollama' ? `${p.model} (local)` : p.model;
+  const m = lastModel && p.models.includes(lastModel) ? lastModel : p.models[0];
+  return p.name === 'ollama' ? `${m} (local)` : m;
 };
 
 interface Opts {
@@ -43,13 +53,14 @@ interface Opts {
   temperature?: number;
 }
 
-function request(p: Provider, messages: Msg[], o: Opts, stream: boolean) {
+function request(p: Provider, model: string, messages: Msg[], o: Opts, stream: boolean, signal?: AbortSignal) {
   if (p.kind === 'ollama') {
     return fetch(`${p.baseUrl}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal,
       body: JSON.stringify({
-        model: p.model,
+        model,
         messages,
         stream,
         ...(o.json ? { format: 'json' } : {}),
@@ -59,9 +70,10 @@ function request(p: Provider, messages: Msg[], o: Opts, stream: boolean) {
   }
   return fetch(`${p.baseUrl}/chat/completions`, {
     method: 'POST',
+    signal,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${p.apiKey}` },
     body: JSON.stringify({
-      model: p.model,
+      model,
       messages,
       stream,
       temperature: o.temperature ?? 0.2,
@@ -71,31 +83,64 @@ function request(p: Provider, messages: Msg[], o: Opts, stream: boolean) {
   });
 }
 
-async function check(res: Response, p: Provider) {
-  if (res.ok) return;
+/** Statuses worth retrying on a different model: overloaded, rate-limited, or retired for this key. */
+const FALLTHROUGH = new Set([404, 429, 500, 502, 503, 504]);
+
+async function errorFor(res: Response, p: Provider, model: string) {
   const body = await res.text().catch(() => '');
-  if (res.status === 429) throw new Error(`The AI provider (${p.name}) is rate-limiting requests. Try again in a minute.`);
-  if (p.kind === 'ollama' && res.status === 404) throw new Error(`Ollama model "${p.model}" not found. Run: ollama pull ${p.model}`);
-  throw new Error(`${p.name} API error ${res.status}: ${body.slice(0, 300)}`);
+  if (res.status === 429) return new Error(`The AI provider (${p.name}) is rate-limiting requests. Try again in a minute.`);
+  if (res.status === 503) return new Error(`${p.name} is overloaded right now. Try again in a minute.`);
+  if (p.kind === 'ollama' && res.status === 404) return new Error(`Ollama model "${model}" not found. Run: ollama pull ${model}`);
+  return new Error(`${p.name} API error ${res.status}: ${body.slice(0, 300)}`);
+}
+
+/**
+ * Send the request to each model in the chain until one accepts it.
+ * `timeoutMs` bounds the wait for response headers (for streams that's time-to-first-token;
+ * for plain requests it's the whole generation).
+ */
+async function open(messages: Msg[], o: Opts, stream: boolean, timeoutMs: number) {
+  const p = provider();
+  let lastErr: Error | undefined;
+  for (const [i, model] of p.models.entries()) {
+    const isLast = i === p.models.length - 1;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), isLast ? timeoutMs * 2 : timeoutMs);
+    try {
+      const res = await request(p, model, messages, o, stream, ctl.signal);
+      if (res.ok) {
+        lastModel = model;
+        return { p, res, done: () => clearTimeout(timer) };
+      }
+      clearTimeout(timer);
+      lastErr = await errorFor(res, p, model);
+      if (!FALLTHROUGH.has(res.status)) throw lastErr;
+      console.warn(`[llm] ${model} → ${res.status}, trying next model`);
+    } catch (e) {
+      clearTimeout(timer);
+      if (e === lastErr) throw e;
+      lastErr = ctl.signal.aborted
+        ? new Error(`${p.name} took too long to respond. Try again in a minute.`)
+        : new Error(p.kind === 'ollama' ? 'No AI provider configured: set GEMINI_API_KEY (free) or start Ollama.' : `Couldn't reach ${p.name}.`);
+      console.warn(`[llm] ${model} → ${ctl.signal.aborted ? 'timeout' : 'network error'}, trying next model`);
+    }
+  }
+  throw lastErr ?? new Error('No model available.');
 }
 
 export async function chat(messages: Msg[], o: Opts = {}): Promise<string> {
-  const p = provider();
-  let res: Response;
+  const { p, res, done } = await open(messages, o, false, 60_000);
   try {
-    res = await request(p, messages, o, false);
-  } catch {
-    throw new Error(p.kind === 'ollama' ? 'No AI provider configured: set GEMINI_API_KEY (free) or start Ollama.' : `Couldn't reach ${p.name}.`);
+    const j = await res.json();
+    return p.kind === 'ollama' ? j.message?.content ?? '' : j.choices?.[0]?.message?.content ?? '';
+  } finally {
+    done();
   }
-  await check(res, p);
-  const j = await res.json();
-  return p.kind === 'ollama' ? j.message?.content ?? '' : j.choices?.[0]?.message?.content ?? '';
 }
 
 export async function* chatStream(messages: Msg[], o: Opts = {}): AsyncGenerator<string> {
-  const p = provider();
-  const res = await request(p, messages, o, true);
-  await check(res, p);
+  const { p, res, done } = await open(messages, o, true, 25_000);
+  done(); // headers arrived; let the stream run as long as it needs
   const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buf = '';
   for (;;) {

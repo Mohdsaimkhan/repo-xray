@@ -87,5 +87,5 @@ export function isTest(path: string) {
 
 /** Folders that are usually not the "real" architecture. */
 export function isPeripheral(path: string) {
-  return /(^|\/)(examples?|samples?|demos?|docs?|benchmarks?|bench|website|playground|\.github|\.devcontainer|_?examples?|\.storybook|stories|scripts)\//i.test(path);
+  return /(^|\/)(examples?|samples?|demos?|docs?|docs_src|tutorials?|cookbook|benchmarks?|bench|website|playground|\.github|\.devcontainer|_?examples?|\.storybook|stories|scripts)\//i.test(path);
 }

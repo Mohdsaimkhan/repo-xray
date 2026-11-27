@@ -19,7 +19,8 @@ const compact = (n: number) => Intl.NumberFormat('en', { notation: 'compact' }).
 
 export default async function Home() {
   const ex = await examples();
-  const fig = ex[0];
+  // Fig. 1 should read at a glance: prefer a small, well-connected graph over the most-starred repo.
+  const fig = ex.find((a) => a.repo.owner === 'expressjs') ?? [...ex].sort((x, y) => Math.abs(x.modules.length - 7) - Math.abs(y.modules.length - 7))[0];
   return (
     <main className="home">
       <section className="hero">
@@ -64,7 +65,7 @@ export default async function Home() {
                       {a.repo.name}
                     </Link>
                   </td>
-                  <td className="hide-sm desc">{a.repo.description}</td>
+                  <td className="hide-sm desc"><span>{a.repo.description}</span></td>
                   <td>{a.stats.languages[0]?.name}</td>
                   <td className="num">{a.modules.length}</td>
                   <td className="num hide-sm">{compact(a.stats.loc)}</td>
@@ -110,6 +111,8 @@ export default async function Home() {
 }
 
 /** A real, tiny rendering of one example's module graph: the hero illustration is the product itself. */
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
+
 function Figure({ a }: { a: Analysis }) {
   const mods = [...a.modules].sort((x, y) => y.loc - x.loc).slice(0, 7);
   const ids = new Set(mods.map((m) => m.id));
@@ -122,9 +125,9 @@ function Figure({ a }: { a: Analysis }) {
     const d = Math.min(depth.get(m.id)!, 3);
     cols.set(d, [...(cols.get(d) ?? []), m.id]);
   });
-  const BW = 118; // box width
+  const BW = 136; // box width
   const BH = 28;
-  const GAP_X = 46;
+  const GAP_X = 40;
   const ncol = Math.max(...cols.keys()) + 1;
   const nrow = Math.max(...[...cols.values()].map((l) => l.length));
   const W = 40 + ncol * BW + (ncol - 1) * GAP_X;
@@ -154,7 +157,7 @@ function Figure({ a }: { a: Analysis }) {
             <g key={m.id} transform={`translate(${p.x} ${p.y})`}>
               <rect width={BW} height={BH} fill={i === 0 ? 'var(--ink)' : 'var(--paper)'} stroke="currentColor" />
               <text x="8" y="18" className="fig-t" fill={i === 0 ? 'var(--paper)' : 'currentColor'}>
-                {name(m.id).slice(0, 16)}
+                {clip(name(m.id), 18)}
               </text>
             </g>
           );

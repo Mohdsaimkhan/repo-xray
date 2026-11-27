@@ -53,7 +53,17 @@ function layout(a: Analysis, dir: Dir) {
   a.edges.forEach((e) => g.setEdge(e.from, e.to));
   dagre.layout(g);
   const pos = new Map(a.modules.map((m) => [m.id, g.node(m.id)]));
-  return pos;
+  const { width = 1, height = 1 } = g.graph();
+  return Object.assign(pos, { width, height });
+}
+
+/** Pick the direction whose drawing fills the (≈3:2) map frame best, so boxes stay legible. */
+function bestDir(a: Analysis): Dir {
+  const scale = (d: Dir) => {
+    const l = layout(a, d);
+    return Math.min(900 / l.width, 600 / l.height);
+  };
+  return scale('TB') > scale('LR') * 1.15 ? 'TB' : 'LR';
 }
 
 export function ArchMap(props: { a: Analysis; focus: string | null; onFocus: (id: string | null) => void }) {
@@ -65,7 +75,7 @@ export function ArchMap(props: { a: Analysis; focus: string | null; onFocus: (id
 }
 
 function MapInner({ a, focus, onFocus }: { a: Analysis; focus: string | null; onFocus: (id: string | null) => void }) {
-  const [dir, setDir] = useState<Dir>('LR');
+  const [dir, setDir] = useState<Dir>(() => bestDir(a));
   const [hover, setHover] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const flow = useReactFlow();
@@ -83,6 +93,7 @@ function MapInner({ a, focus, onFocus }: { a: Analysis; focus: string | null; on
   }, [a, active]);
 
   const maxW = Math.max(1, ...a.edges.map((e) => e.weight));
+  const dense = a.edges.length > 24;
   const nodes: ModNode[] = a.modules.map((m) => {
     const p = pos.get(m.id)!;
     return {
@@ -100,13 +111,14 @@ function MapInner({ a, focus, onFocus }: { a: Analysis; focus: string | null; on
       id: `${e.from}->${e.to}`,
       source: e.from,
       target: e.to,
-      type: 'smoothstep',
+      // Orthogonal routing reads well for sparse maps; dense ones turn into a grid of overlapping lines.
+      type: dense ? 'default' : 'smoothstep',
       animated: on,
       label: on ? String(e.weight) : undefined,
       style: {
         strokeWidth: 1 + (e.weight / maxW) * 3,
         stroke: on ? 'var(--signal)' : 'var(--edge)',
-        opacity: active && !on ? 0.15 : 0.9,
+        opacity: active ? (on ? 0.95 : 0.08) : dense ? 0.32 : 0.9,
       },
       markerEnd: { type: MarkerType.ArrowClosed, color: on ? 'var(--signal)' : 'var(--edge)', width: 14, height: 14 },
     };

@@ -259,7 +259,7 @@ export function partition(paths: string[]) {
     const parts = p.split('/');
     return parts.length - 1 <= d - 1 ? parts.slice(0, parts.length - 1).join('/') || '(root)' : parts.slice(0, d).join('/');
   };
-  let groups = new Map<string, string[]>();
+  const groups = new Map<string, string[]>();
   for (const p of paths) {
     const k = keyOf(p, 1);
     groups.set(k, [...(groups.get(k) ?? []), p]);
@@ -297,13 +297,56 @@ export function partition(paths: string[]) {
       depth.set(sk, d);
     }
   }
-  // Fold tiny groups into "(other)" if we still have too many.
-  if (groups.size > MAX_MODULES) {
-    const sorted = [...groups].sort((a, b) => b[1].length - a[1].length);
-    groups = new Map(sorted.slice(0, MAX_MODULES - 1));
-    groups.set('(other)', sorted.slice(MAX_MODULES - 1).flatMap(([, f]) => f));
+  return capGroups(groups);
+}
+
+/** Fold the smallest groups into "(other)" so the map never exceeds MAX_MODULES boxes. */
+function capGroups(groups: Map<string, string[]>) {
+  if (groups.size <= MAX_MODULES) return groups;
+  const sorted = [...groups].sort((a, b) => b[1].length - a[1].length);
+  const out = new Map(sorted.slice(0, MAX_MODULES - 1));
+  out.set('(other)', sorted.slice(MAX_MODULES - 1).flatMap(([, f]) => f));
+  return out;
+}
+
+const FILE_LEVEL_MAX = 18;
+
+/** "tty_windows.go" → "tty", "cursed_renderer.go" → "cursed", "key.go"/"keyboard.go" share a prefix family. */
+function stemOf(path: string) {
+  const base = path.split('/').pop()!.replace(/\.[^.]+$/, '');
+  if (base.startsWith('__')) return base;
+  return base.split(/[_.-]/)[0].toLowerCase() || base;
+}
+
+/**
+ * Decide the boxes on the map:
+ *  - tiny codebases: one box per file;
+ *  - otherwise directory partitioning, and any big *flat* directory (common in Go and Python packages)
+ *    is split into filename families instead of becoming one giant box.
+ */
+export function groupModules(paths: string[]) {
+  if (paths.length <= FILE_LEVEL_MAX) return new Map(paths.map((p) => [p, [p]]));
+  const groups = partition(paths);
+  const out = new Map<string, string[]>();
+  for (const [k, fs] of groups) {
+    const dir = k === '(root)' ? '' : k;
+    const flat = fs.filter((f) => f.slice(0, f.lastIndexOf('/') + 1) === (dir ? dir + '/' : ''));
+    if (fs.length <= 12 || fs.length < paths.length * 0.5 || flat.length < fs.length * 0.7 || groups.size >= MAX_MODULES) {
+      out.set(k, fs);
+      continue;
+    }
+    const fam = new Map<string, string[]>();
+    // shortest stems first so "key" exists before "keyboard" looks for a parent
+    for (const f of [...fs].sort((x, y) => stemOf(x).length - stemOf(y).length)) {
+      // merge prefix families: "key" absorbs "keyboard", "keys"
+      let st = stemOf(f);
+      const parent = [...fam.keys()].find((x) => x.length >= 3 && st.startsWith(x));
+      if (parent) st = parent;
+      fam.set(st, [...(fam.get(st) ?? []), f]);
+    }
+    for (const [st, ffs] of fam) out.set(`${dir ? dir + '/' : ''}${st}${ffs.length > 1 ? '*' : ''}`, ffs);
   }
-  return groups;
+  return capGroups(out);
 }
 
 export function analyzeStructure(files: RepoFile[]) {
@@ -315,8 +358,7 @@ export function analyzeStructure(files: RepoFile[]) {
 
   const coreSet = new Set(core.map((n) => n.path));
   const inDeg = (n: FileNode) => [...n.importedBy].filter((p) => coreSet.has(p)).length;
-  // Small codebases read better as a file-level map.
-  const groups = core.length <= 40 ? new Map(core.map((n) => [n.path, [n.path]])) : partition(core.map((n) => n.path));
+  const groups = groupModules(core.map((n) => n.path));
   const moduleOf = new Map<string, string>();
   for (const [k, fs] of groups) for (const f of fs) moduleOf.set(f, k);
 
