@@ -4,6 +4,8 @@
 
 **Understand any GitHub repository in about a minute.**
 
+**[Try it live](https://repo-xray-mu.vercel.app)** · [example report](https://repo-xray-mu.vercel.app/r/sindresorhus/is-online)
+
 Paste a repo → get an **architecture map built from the real import graph**, an AI-written explanation of every module,
 a **guided reading tour** from entry point to core, and a **chat that answers with `file:line` citations**.
 
